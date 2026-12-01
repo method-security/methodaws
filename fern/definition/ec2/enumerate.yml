@@ -108,6 +108,9 @@ types:
       tags: optional<list<Tag>>
   Ec2InstanceResourceInfo:
     properties:
+      vpc:
+        type: optional<common.VpcReference>
+        docs: The instance VPC and subnet associated with its primary private IP address.
       networkInterfaces: optional<list<InstanceNetworkInterface>>
       iamRole: optional<common.IamRoleReference>
       securityGroups: optional<list<common.SecurityGroupReference>>

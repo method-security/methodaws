@@ -56,6 +56,16 @@ func convertInstanceToFern(
 		networkInterfaces, errors = convertNetworkInterfaces(ctx, awsInstance.NetworkInterfaces, region, networkResolver)
 	}
 
+	// Resolve the instance's primary network independently of its other interfaces.
+	var vpcReference *common.VpcReference
+	if aws.ToString(awsInstance.VpcId) != "" && networkResolver != nil {
+		var errs []error
+		vpcReference, errs = networkResolver.Vpc(ctx, *awsInstance.VpcId, []string{aws.ToString(awsInstance.SubnetId)})
+		for _, err := range errs {
+			errors = append(errors, fmt.Sprintf("cannot resolve instance VPC reference: %s", err))
+		}
+	}
+
 	var securityGroups []*common.SecurityGroupReference
 	if len(awsInstance.SecurityGroups) > 0 {
 		if networkResolver != nil {
@@ -102,6 +112,7 @@ func convertInstanceToFern(
 			Tags:         tags,
 		},
 		Resources: &ec2.Ec2InstanceResourceInfo{
+			Vpc:               vpcReference,
 			NetworkInterfaces: networkInterfaces,
 			SecurityGroups:    securityGroups,
 			Dns:               dnsData,

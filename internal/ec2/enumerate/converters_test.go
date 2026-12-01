@@ -2,6 +2,7 @@ package enumerate
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/Method-Security/methodaws/internal/networkreferences"
@@ -146,4 +147,77 @@ func TestInvalidInterfaceDoesNotDiscardInstanceOrOtherInterfaces(t *testing.T) {
 	require.Len(t, instance.Resources.NetworkInterfaces, 2)
 	assert.Equal(t, "arn:aws:ec2:us-east-1:123456789012:security-group/sg-first", instance.Resources.NetworkInterfaces[0].Resources.SecurityGroups[0].Arn)
 	assert.Equal(t, "arn:aws:ec2:us-east-1:123456789012:security-group/sg-second", instance.Resources.NetworkInterfaces[1].Resources.SecurityGroups[0].Arn)
+}
+
+func TestConvertInstanceIncludesPrimaryVPC(t *testing.T) {
+	t.Parallel()
+
+	for _, withInterfaces := range []bool{false, true} {
+		t.Run(fmt.Sprintf("interfaces=%t", withInterfaces), func(t *testing.T) {
+			input := types.Instance{
+				InstanceId:       aws.String("i-primary"),
+				VpcId:            aws.String("vpc-primary"),
+				SubnetId:         aws.String("subnet-primary"),
+				PrivateIpAddress: aws.String("10.0.0.7"),
+			}
+			if withInterfaces {
+				input.NetworkInterfaces = []types.InstanceNetworkInterface{
+					{NetworkInterfaceId: aws.String("eni-secondary"), OwnerId: aws.String("210987654321"), VpcId: aws.String("vpc-secondary")},
+					{NetworkInterfaceId: aws.String("eni-primary"), OwnerId: aws.String("210987654321"), VpcId: input.VpcId, SubnetId: input.SubnetId},
+				}
+			}
+			instance, errs := convertInstanceToFern(context.Background(), input, "us-east-1", "210987654321", testNetworkResolver("us-east-1"))
+
+			require.Empty(t, errs)
+			require.NotNil(t, instance.Resources.Vpc)
+			assert.Equal(t, "vpc-primary", instance.Resources.Vpc.Id)
+			// Shared VPC identity uses the VPC owner, not the instance owner.
+			assert.Equal(t, "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-primary", instance.Resources.Vpc.Arn)
+			require.Len(t, instance.Resources.Vpc.Subnets, 1)
+			assert.Equal(t, "subnet-primary", instance.Resources.Vpc.Subnets[0].Id)
+			assert.Equal(t, "10.0.0.7", aws.ToString(instance.Resources.Dns.PrivateIpAddress))
+			if withInterfaces {
+				assert.Equal(t, "vpc-secondary", instance.Resources.NetworkInterfaces[0].Resources.Vpc.Id)
+			}
+		})
+	}
+}
+
+func TestConvertInstanceDoesNotInferMissingVPC(t *testing.T) {
+	t.Parallel()
+
+	instance, errs := convertInstanceToFern(context.Background(), types.Instance{
+		InstanceId: aws.String("i-primary"),
+		NetworkInterfaces: []types.InstanceNetworkInterface{{
+			NetworkInterfaceId: aws.String("eni-secondary"),
+			OwnerId:            aws.String("123456789012"),
+			VpcId:              aws.String("vpc-secondary"),
+		}},
+	}, "us-east-1", "123456789012", testNetworkResolver("us-east-1"))
+
+	require.Empty(t, errs)
+	assert.Nil(t, instance.Resources.Vpc)
+}
+
+type unavailableVPCStub struct{ networkStub }
+
+func (unavailableVPCStub) DescribeVpcs(context.Context, *ec2aws.DescribeVpcsInput, ...func(*ec2aws.Options)) (*ec2aws.DescribeVpcsOutput, error) {
+	return nil, fmt.Errorf("VPC lookup denied")
+}
+
+func TestConvertInstancePreservesInstanceWhenVPCLookupFails(t *testing.T) {
+	t.Parallel()
+
+	instance, errs := convertInstanceToFern(context.Background(), types.Instance{
+		InstanceId:       aws.String("i-primary"),
+		VpcId:            aws.String("vpc-primary"),
+		PrivateIpAddress: aws.String("10.0.0.7"),
+	}, "us-east-1", "123456789012", networkreferences.New(unavailableVPCStub{}, "us-east-1"))
+
+	require.NotNil(t, instance)
+	assert.Nil(t, instance.Resources.Vpc)
+	assert.Equal(t, "10.0.0.7", aws.ToString(instance.Resources.Dns.PrivateIpAddress))
+	require.Len(t, errs, 1)
+	assert.Contains(t, errs[0], "cannot resolve instance VPC reference:")
+	assert.Contains(t, errs[0], "VPC lookup denied")
 }
