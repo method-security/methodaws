@@ -95,7 +95,9 @@ func enumerateV1LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 				errorMessages = append(errorMessages, fmt.Sprintf("Classic load balancer %s in region %s: %s", identification.Arn, region, err))
 			}
 
-			errorMessages = append(errorMessages, addTargetInstances(ctx, instanceResolver, targets)...)
+			for _, err := range addTargetInstances(ctx, instanceResolver, targets) {
+				errorMessages = append(errorMessages, fmt.Sprintf("Classic load balancer %s in region %s: %s", identification.Arn, region, err))
+			}
 
 			listeners, errors := listenersForLoadBalancerV1(lb)
 			for _, err := range errors {

@@ -242,7 +242,9 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 	for _, node := range nodeList.Items {
 		fernNode := convertNodeToFern(&node, region)
 		if fernNode != nil {
-			errors = append(errors, addNodeInstance(ctx, instanceResolver, fernNode)...)
+			for _, err := range addNodeInstance(ctx, instanceResolver, fernNode) {
+				errors = append(errors, fmt.Sprintf("Node %s in cluster %s in region %s: %s", node.Name, *cluster.Name, region, err))
+			}
 			// Add full pod structures
 			if pods, exists := nodePodMap[node.Name]; exists && len(pods) > 0 {
 				fernNode.Resources.Pods = pods

@@ -149,7 +149,9 @@ func enumerateV2LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 
 			for _, group := range targetGroups {
 				if group.Resources != nil {
-					errorMessages = append(errorMessages, addTargetInstances(ctx, instanceResolver, group.Resources.Targets)...)
+					for _, err := range addTargetInstances(ctx, instanceResolver, group.Resources.Targets) {
+						errorMessages = append(errorMessages, fmt.Sprintf("Load balancer %s in region %s: %s", *lb.LoadBalancerArn, region, err))
+					}
 				}
 			}
 

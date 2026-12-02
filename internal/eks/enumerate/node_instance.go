@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"strings"
 
 	ec2fern "github.com/Method-Security/methodaws/generated/go/ec2"
 	eksfern "github.com/Method-Security/methodaws/generated/go/eks"
@@ -19,12 +18,10 @@ type nodeInstanceResolver interface {
 
 func addNodeInstance(ctx context.Context, resolver nodeInstanceResolver, node *eksfern.KubernetesNode) []string {
 	providerID := aws.ToString(node.Configuration.ProviderId)
-	if !strings.HasPrefix(providerID, "aws://") {
-		return nil
-	}
 	parts := ec2ProviderID.FindStringSubmatch(providerID)
 	if parts == nil {
-		return []string{fmt.Sprintf("Node %s has an unsupported EC2 provider ID %q", node.Identification.Name, providerID)}
+		// Fargate and other non-EC2 nodes have no EC2 instance to enrich.
+		return nil
 	}
 	instance, errs := resolver.Resolve(ctx, parts[2])
 	if instance == nil {

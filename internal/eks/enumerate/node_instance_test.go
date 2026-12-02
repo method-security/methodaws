@@ -38,10 +38,10 @@ func TestNodeInstanceUsesProviderIdentityNotIPAddress(t *testing.T) {
 }
 
 func TestNodeWithoutEC2ProviderIdentityIsNotLookedUp(t *testing.T) {
-	for _, provider := range []string{"", "onprem://node", "aws:///us-east-1a/mi-0123456789abcdef0"} {
+	for _, provider := range []string{"", "onprem://node", "aws:///us-east-1a/mi-0123456789abcdef0", "aws:///12345678-1234-1234-1234-123456789abc"} {
 		node := convertNodeToFern(&v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node", UID: "uid"}, Spec: v1.NodeSpec{ProviderID: provider}}, "us-east-1")
 		resolver := &nodeInstanceStub{}
-		addNodeInstance(context.Background(), resolver, node)
+		require.Empty(t, addNodeInstance(context.Background(), resolver, node))
 		require.Empty(t, resolver.ids)
 		require.Nil(t, node.Resources.Ec2Instance)
 	}
