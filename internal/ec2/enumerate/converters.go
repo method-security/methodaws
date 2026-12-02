@@ -56,6 +56,16 @@ func convertInstanceToFern(
 		networkInterfaces, errors = convertNetworkInterfaces(ctx, awsInstance.NetworkInterfaces, region, networkResolver)
 	}
 
+	// Resolve the instance's primary network independently of its other interfaces.
+	var vpcReference *common.VpcReference
+	if aws.ToString(awsInstance.VpcId) != "" && networkResolver != nil {
+		var errs []error
+		vpcReference, errs = networkResolver.Vpc(ctx, *awsInstance.VpcId, []string{aws.ToString(awsInstance.SubnetId)})
+		for _, err := range errs {
+			errors = append(errors, fmt.Sprintf("cannot resolve instance VPC reference: %s", err))
+		}
+	}
+
 	var securityGroups []*common.SecurityGroupReference
 	if len(awsInstance.SecurityGroups) > 0 {
 		if networkResolver != nil {
@@ -102,6 +112,7 @@ func convertInstanceToFern(
 			Tags:         tags,
 		},
 		Resources: &ec2.Ec2InstanceResourceInfo{
+			Vpc:               vpcReference,
 			NetworkInterfaces: networkInterfaces,
 			SecurityGroups:    securityGroups,
 			Dns:               dnsData,
@@ -261,6 +272,13 @@ func convertNetworkInterfaces(
 			privateIPAddresses = append(privateIPAddresses, converted)
 		}
 
+		var ipv6Addresses []string
+		for _, assignment := range ni.Ipv6Addresses {
+			if aws.ToString(assignment.Ipv6Address) != "" {
+				ipv6Addresses = append(ipv6Addresses, *assignment.Ipv6Address)
+			}
+		}
+
 		fernNI := &ec2.InstanceNetworkInterface{
 			Identification: &ec2.InstanceNetworkInterfaceIdentificationInfo{
 				Id:     *ni.NetworkInterfaceId,
@@ -275,6 +293,7 @@ func convertNetworkInterfaces(
 				PrivateIpAddress:   ni.PrivateIpAddress,
 				PrivateDnsName:     ni.PrivateDnsName,
 				PrivateIpAddresses: privateIPAddresses,
+				Ipv6Addresses:      ipv6Addresses,
 				SourceDestCheck:    ni.SourceDestCheck,
 			},
 		}

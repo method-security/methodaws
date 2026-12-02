@@ -75,6 +75,7 @@ types:
       privateIpAddress: optional<string>
       privateDnsName: optional<string>
       privateIpAddresses: optional<list<InstancePrivateIpAddress>>
+      ipv6Addresses: optional<list<string>>
       sourceDestCheck: optional<boolean>
   InstanceNetworkInterfaceResourceInfo:
     properties:
@@ -108,6 +109,8 @@ types:
       tags: optional<list<Tag>>
   Ec2InstanceResourceInfo:
     properties:
+      # The instance VPC and subnet associated with its primary private IP address.
+      vpc: optional<common.VpcReference>
       networkInterfaces: optional<list<InstanceNetworkInterface>>
       iamRole: optional<common.IamRoleReference>
       securityGroups: optional<list<common.SecurityGroupReference>>

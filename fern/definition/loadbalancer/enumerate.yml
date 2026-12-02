@@ -2,6 +2,7 @@
 
 imports:
   common: ../common/resources.yml
+  ec2: ../ec2/enumerate.yml
 
 types:
 # Config
@@ -83,6 +84,8 @@ types:
       backendProtocol: optional<Protocol>
   Target:
     properties:
+      # Present only for INSTANCE targets, retrieved by their explicit EC2 instance ID.
+      ec2Instance: optional<ec2.Ec2Instance>
       # AWS target ID, interpreted using type and the enclosing load balancer/target-group scope.
       id: string
       # Canonical AWS resource ARN when the target type is an AWS resource with an ARN.

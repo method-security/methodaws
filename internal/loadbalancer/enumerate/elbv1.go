@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	loadbalancerfern "github.com/Method-Security/methodaws/generated/go/loadbalancer"
+	ec2enumerate "github.com/Method-Security/methodaws/internal/ec2/enumerate"
 	"github.com/Method-Security/methodaws/internal/networkreferences"
 	methodawsutils "github.com/Method-Security/methodaws/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -50,6 +51,7 @@ func enumerateV1LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 
 	client := elasticloadbalancing.NewFromConfig(cfg)
 	networkResolver := networkreferences.New(ec2.NewFromConfig(cfg), region)
+	instanceResolver := ec2enumerate.NewInstanceResolver(ec2.NewFromConfig(cfg), region)
 	paginator := elasticloadbalancing.NewDescribeLoadBalancersPaginator(client, &elasticloadbalancing.DescribeLoadBalancersInput{})
 
 	var loadBalancers []*loadbalancerfern.LoadBalancerInstance
@@ -90,6 +92,10 @@ func enumerateV1LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 			// Get targets and listeners
 			targets, errors := targetsForLoadBalancerV1(lb, region, accountID)
 			for _, err := range errors {
+				errorMessages = append(errorMessages, fmt.Sprintf("Classic load balancer %s in region %s: %s", identification.Arn, region, err))
+			}
+
+			for _, err := range addTargetInstances(ctx, instanceResolver, targets) {
 				errorMessages = append(errorMessages, fmt.Sprintf("Classic load balancer %s in region %s: %s", identification.Arn, region, err))
 			}
 

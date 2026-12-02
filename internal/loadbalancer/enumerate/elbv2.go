@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	loadbalancerfern "github.com/Method-Security/methodaws/generated/go/loadbalancer"
+	ec2enumerate "github.com/Method-Security/methodaws/internal/ec2/enumerate"
 	"github.com/Method-Security/methodaws/internal/networkreferences"
 	methodawsutils "github.com/Method-Security/methodaws/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -65,6 +66,7 @@ func enumerateV2LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 
 	client := elasticloadbalancingv2.NewFromConfig(cfg)
 	networkResolver := networkreferences.New(ec2.NewFromConfig(cfg), region)
+	instanceResolver := ec2enumerate.NewInstanceResolver(ec2.NewFromConfig(cfg), region)
 	paginator := elasticloadbalancingv2.NewDescribeLoadBalancersPaginator(client, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
 
 	var loadBalancers []*loadbalancerfern.LoadBalancerInstance
@@ -143,6 +145,14 @@ func enumerateV2LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 			targetGroups, errors := targetGroupForLoadBalancerV2(ctx, client, lb.LoadBalancerArn, region)
 			for _, err := range errors {
 				errorMessages = append(errorMessages, fmt.Sprintf("Load balancer %s in region %s: %s", *lb.LoadBalancerArn, region, err))
+			}
+
+			for _, group := range targetGroups {
+				if group.Resources != nil {
+					for _, err := range addTargetInstances(ctx, instanceResolver, group.Resources.Targets) {
+						errorMessages = append(errorMessages, fmt.Sprintf("Load balancer %s in region %s: %s", *lb.LoadBalancerArn, region, err))
+					}
+				}
 			}
 
 			// Create resource info with deduplicated references
