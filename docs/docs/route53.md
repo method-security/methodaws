@@ -19,20 +19,6 @@ Hosted-zone ARNs use the configured AWS partition and contain neither an account
 Record sets remain nested under their owning zone. Alias targets retain their reported DNS name and
 target hosted-zone ID; no load balancer, distribution, or other resource ARN is inferred from a hostname.
 
-#### IP network context
-
-Private zones include `resources.associatedVpcs` from `GetHostedZone`. These are
-direct DNS visibility associations, not IP ownership, and exclude associations
-through Route53 Profiles. A/AAAA record values may include `networkContext` with
-`candidateVpcs` discovered from interfaces in those associated VPCs. The record's
-`networkContext.vpc` remains unset: even a single candidate cannot establish the
-network of an arbitrary DNS record. Public zones and alias records are unchanged.
-
-Enrichment requires `route53:GetHostedZone`, `ec2:DescribeNetworkInterfaces`,
-`ec2:DescribeVpcs`, and `ec2:DescribeSubnets` in the associated regions. Cross-account,
-on-prem, and other inaccessible networks may remain unresolved. Lookup errors do
-not discard records. Processors must not automatically promote candidates to scope.
-
 #### Usage
 
 ```bash

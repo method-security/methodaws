@@ -400,11 +400,8 @@ func targetGroupForLoadBalancerV2(ctx context.Context, client elbv2ResourceAPI, 
 				if target.Type != loadbalancerfern.TargetTypeIp || addressResolver == nil {
 					continue
 				}
-				networkContext, errs := addressResolver.Resolve(ctx, target.Id, aws.ToString(awsTargetGroup.VpcId), "")
-				// Outside the target VPC, visible matches remain candidates, never inferred scope.
-				if networkContext.Vpc == nil && len(errs) == 0 {
-					networkContext, errs = addressResolver.Resolve(ctx, target.Id, "", "")
-				}
+				// The target group's VPC does not establish the target IP's network.
+				networkContext, errs := addressResolver.Resolve(ctx, target.Id, "", "")
 				target.NetworkContext = networkContext
 				for _, err := range errs {
 					errorMessages = append(errorMessages, fmt.Sprintf("Target group %s target %s: %s", *awsTargetGroup.TargetGroupArn, target.Id, err))

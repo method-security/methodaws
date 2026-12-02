@@ -265,7 +265,6 @@ func TestDefaultForwardTargetWithoutWeightedConfiguration(t *testing.T) {
 }
 
 type targetNetworkStub struct {
-	local     bool
 	lookupErr error
 	vpcs      []string
 }
@@ -276,9 +275,6 @@ func (s *targetNetworkStub) Resolve(_ context.Context, address, vpc, instance st
 	if s.lookupErr != nil {
 		return result, []error{s.lookupErr}
 	}
-	if s.local && vpc != "" {
-		result.Vpc = &common.VpcReference{Id: vpc}
-	}
 	if vpc == "" {
 		result.CandidateVpcs = []*common.VpcReference{{Id: "vpc-remote"}}
 	}
@@ -287,11 +283,10 @@ func (s *targetNetworkStub) Resolve(_ context.Context, address, vpc, instance st
 
 func TestIPTargetUsesItsOwnNetworkEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		local bool
-		err   error
+		name string
+		err  error
 	}{
-		{"local", true, nil}, {"remote", false, nil}, {"denied", false, errors.New("AccessDenied")},
+		{"matches", nil}, {"denied", errors.New("AccessDenied")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &stubELBV2ResourceClient{
@@ -301,24 +296,19 @@ func TestIPTargetUsesItsOwnNetworkEvidence(t *testing.T) {
 				}}},
 				targetHealth: &elasticloadbalancingv2.DescribeTargetHealthOutput{TargetHealthDescriptions: []elbv2types.TargetHealthDescription{{Target: &elbv2types.TargetDescription{Id: aws.String("10.0.0.7")}}}},
 			}
-			resolver := &targetNetworkStub{local: tc.local, lookupErr: tc.err}
+			resolver := &targetNetworkStub{lookupErr: tc.err}
 			groups, errs := targetGroupForLoadBalancerV2(context.Background(), client, aws.String("load-balancer"), "us-east-1", resolver)
 			require.Len(t, groups, 1)
 			require.Len(t, groups[0].Resources.Targets, 1)
 			target := groups[0].Resources.Targets[0]
 			require.Equal(t, "10.0.0.7", target.Id)
+			require.Equal(t, []string{""}, resolver.vpcs)
 			if tc.err != nil {
 				require.Len(t, errs, 1)
-				require.Nil(t, target.NetworkContext.Vpc)
-				require.Equal(t, []string{"vpc-local"}, resolver.vpcs)
-			} else if tc.local {
-				require.Empty(t, errs)
-				require.Equal(t, "vpc-local", target.NetworkContext.Vpc.Id)
+				require.Empty(t, target.NetworkContext.CandidateVpcs)
 			} else {
 				require.Empty(t, errs)
-				require.Nil(t, target.NetworkContext.Vpc)
 				require.Equal(t, "vpc-remote", target.NetworkContext.CandidateVpcs[0].Id)
-				require.Equal(t, []string{"vpc-local", ""}, resolver.vpcs)
 			}
 		})
 	}

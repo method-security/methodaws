@@ -28,29 +28,22 @@ func (s *addressStub) DescribeNetworkInterfaces(_ context.Context, input *ec2.De
 	return page, nil
 }
 
-func TestAddressScopeRequiresSourceContext(t *testing.T) {
+func TestAddressLookupOnlyReturnsCandidates(t *testing.T) {
 	for _, tc := range []struct {
 		name, vpc, instance string
-		confirmed           bool
 	}{
-		{"unconstrained", "", "", false},
-		{"local target", "vpc-a", "", true},
-		{"source node", "", "i-node", true},
+		{"unconstrained", "", ""},
+		{"local target", "vpc-a", ""},
+		{"source node", "", "i-node"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &addressStub{stub: stub{ownerID: "210987654321"}, pages: []*ec2.DescribeNetworkInterfacesOutput{{NetworkInterfaces: []types.NetworkInterface{{VpcId: aws.String("vpc-a"), SubnetId: aws.String("subnet-a")}}}}}
 			resolver := NewAddressResolver(client, "us-east-1")
 			result, errs := resolver.Resolve(context.Background(), "10.0.0.7", tc.vpc, tc.instance)
 			require.Empty(t, errs)
-			if tc.confirmed {
-				require.NotNil(t, result.Vpc)
-				require.Equal(t, "arn:aws:ec2:us-east-1:210987654321:vpc/vpc-a", result.Vpc.Arn)
-				require.Len(t, result.Vpc.Subnets, 1)
-				require.Empty(t, result.CandidateVpcs)
-			} else {
-				require.Nil(t, result.Vpc)
-				require.Len(t, result.CandidateVpcs, 1)
-			}
+			require.Len(t, result.CandidateVpcs, 1)
+			require.Equal(t, "arn:aws:ec2:us-east-1:210987654321:vpc/vpc-a", result.CandidateVpcs[0].Arn)
+			require.Len(t, result.CandidateVpcs[0].Subnets, 1)
 			filters := map[string][]string{}
 			for _, filter := range client.inputs[0].Filters {
 				filters[*filter.Name] = filter.Values
@@ -76,18 +69,16 @@ func TestAddressCandidatesIncludeAllPagesWithoutChoosingScope(t *testing.T) {
 	}}
 	result, errs := NewAddressResolver(client, "us-east-1").Resolve(context.Background(), "10.0.0.7", "", "")
 	require.Empty(t, errs)
-	require.Nil(t, result.Vpc)
 	require.Len(t, result.CandidateVpcs, 2)
 	require.Equal(t, "page2", aws.ToString(client.inputs[1].NextToken))
 }
 
-func TestIncompleteAddressLookupDoesNotConfirmScope(t *testing.T) {
+func TestIncompleteAddressLookupRetainsCandidatesAndError(t *testing.T) {
 	client := &addressStub{stub: stub{ownerID: "210987654321"}, failAt: 2, pages: []*ec2.DescribeNetworkInterfacesOutput{
 		{NetworkInterfaces: []types.NetworkInterface{{VpcId: aws.String("vpc-a")}}, NextToken: aws.String("page2")},
 	}}
 	result, errs := NewAddressResolver(client, "us-east-1").Resolve(context.Background(), "10.0.0.7", "", "i-node")
 	require.Len(t, errs, 1)
-	require.Nil(t, result.Vpc)
 	require.Len(t, result.CandidateVpcs, 1)
 }
 
@@ -97,7 +88,6 @@ func TestAddressLookupSkipsPublicAndHostLocalAddresses(t *testing.T) {
 	for _, address := range []string{"8.8.8.8", "2606:4700:4700::1111", "127.0.0.1", "169.254.1.1", "fe80::1", "::1", "0.0.0.0"} {
 		result, errs := resolver.Resolve(context.Background(), address, "vpc-a", "")
 		require.Empty(t, errs)
-		require.Nil(t, result.Vpc)
 		require.Empty(t, result.CandidateVpcs)
 	}
 	require.Empty(t, client.inputs)
@@ -110,9 +100,8 @@ func TestAddressLookupSupportsPrivateIPv6AndSharedIPv4(t *testing.T) {
 	} {
 		t.Run(tc.address, func(t *testing.T) {
 			client := &addressStub{pages: []*ec2.DescribeNetworkInterfacesOutput{{}}}
-			result, errs := NewAddressResolver(client, "us-east-1").Resolve(context.Background(), tc.address, "vpc-a", "")
+			_, errs := NewAddressResolver(client, "us-east-1").Resolve(context.Background(), tc.address, "vpc-a", "")
 			require.Empty(t, errs)
-			require.Nil(t, result.Vpc)
 			require.Equal(t, tc.filter, aws.ToString(client.inputs[0].Filters[0].Name))
 		})
 	}
@@ -128,5 +117,5 @@ func TestAddressCacheSeparatesSourceNetworks(t *testing.T) {
 	require.Empty(t, errs)
 	b, errs := resolver.Resolve(context.Background(), "10.0.0.7", "vpc-b", "")
 	require.Empty(t, errs)
-	require.NotEqual(t, a.Vpc.Arn, b.Vpc.Arn)
+	require.NotEqual(t, a.CandidateVpcs[0].Arn, b.CandidateVpcs[0].Arn)
 }

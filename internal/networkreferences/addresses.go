@@ -33,8 +33,8 @@ func NewAddressResolver(client AddressAPI, region string) *AddressResolver {
 	return &AddressResolver{client: client, networks: New(client, region), cache: make(map[string]addressResult)}
 }
 
-// Resolve confirms scope only with source-instance or local target-VPC context.
-// With neither constraint, matching VPCs are candidates, even when only one is visible.
+// Resolve reports VPCs of matching interfaces. It never selects an IP scope,
+// even when a source constraint leaves only one visible match.
 func (r *AddressResolver) Resolve(ctx context.Context, address, vpcID, instanceID string) (*common.IpAddressNetworkContext, []error) {
 	result := &common.IpAddressNetworkContext{IpAddress: address}
 	ip, err := netip.ParseAddr(address)
@@ -91,10 +91,6 @@ func (r *AddressResolver) Resolve(ctx context.Context, address, vpcID, instanceI
 		if vpc != nil {
 			result.CandidateVpcs = append(result.CandidateVpcs, vpc)
 		}
-	}
-	if len(errs) == 0 && len(result.CandidateVpcs) == 1 && (vpcID != "" || instanceID != "") {
-		result.Vpc = result.CandidateVpcs[0]
-		result.CandidateVpcs = nil
 	}
 	r.cache[key] = addressResult{context: result, errors: errs}
 	return result, errs

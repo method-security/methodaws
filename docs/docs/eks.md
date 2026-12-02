@@ -20,11 +20,12 @@ The enumerate command will gather information about all of the EKS clusters that
 #### IP network context
 
 Node and pod resources retain `ipAddresses` and add `ipAddressNetworkContexts`.
-A context's `vpc` is confirmed only when the address matches an interface attached
-to the EC2 instance identified by the node's `providerId`. Addresses without that
-source identity, including hybrid nodes and external endpoints, can have
-`candidateVpcs` but are not automatically assigned the cluster VPC. Overlay
-addresses without an interface assignment remain unresolved.
+Contexts report `candidateVpcs` from matching interfaces. When the node has an EC2
+`providerId`, the lookup is constrained to that instance; otherwise matches are
+limited only by the caller's visibility in the scanned region. The CLI does not
+choose scope or assume a node, pod, or endpoint belongs to the cluster VPC.
+Even one candidate is evidence rather than confirmed ownership. Overlay addresses
+without an interface match remain unresolved.
 
 Services retain `clusterIpAddress` and add `clusterIpAddresses` for dual-stack
 service addresses. Processors should scope these addresses using the enclosing
@@ -34,7 +35,8 @@ This does not expand the existing selection of externally accessible services.
 
 Enrichment requires `ec2:DescribeNetworkInterfaces`, `ec2:DescribeVpcs`, and
 `ec2:DescribeSubnets`. Lookup failures retain the original resources and appear in
-report errors. Public, loopback, and link-local addresses are not assigned VPC scope.
+report errors. Candidate lookup is limited to private and shared addresses; existing
+address values are preserved.
 
 #### Usage
 
