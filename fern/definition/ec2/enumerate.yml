@@ -75,6 +75,7 @@ types:
       privateIpAddress: optional<string>
       privateDnsName: optional<string>
       privateIpAddresses: optional<list<InstancePrivateIpAddress>>
+      ipv6Addresses: optional<list<string>>
       sourceDestCheck: optional<boolean>
   InstanceNetworkInterfaceResourceInfo:
     properties:

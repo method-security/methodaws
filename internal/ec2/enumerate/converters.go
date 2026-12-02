@@ -272,6 +272,13 @@ func convertNetworkInterfaces(
 			privateIPAddresses = append(privateIPAddresses, converted)
 		}
 
+		var ipv6Addresses []string
+		for _, assignment := range ni.Ipv6Addresses {
+			if aws.ToString(assignment.Ipv6Address) != "" {
+				ipv6Addresses = append(ipv6Addresses, *assignment.Ipv6Address)
+			}
+		}
+
 		fernNI := &ec2.InstanceNetworkInterface{
 			Identification: &ec2.InstanceNetworkInterfaceIdentificationInfo{
 				Id:     *ni.NetworkInterfaceId,
@@ -286,6 +293,7 @@ func convertNetworkInterfaces(
 				PrivateIpAddress:   ni.PrivateIpAddress,
 				PrivateDnsName:     ni.PrivateDnsName,
 				PrivateIpAddresses: privateIPAddresses,
+				Ipv6Addresses:      ipv6Addresses,
 				SourceDestCheck:    ni.SourceDestCheck,
 			},
 		}

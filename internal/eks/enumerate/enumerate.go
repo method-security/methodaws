@@ -10,6 +10,7 @@ import (
 	common "github.com/Method-Security/methodaws/generated/go/common"
 	ec2 "github.com/Method-Security/methodaws/generated/go/ec2"
 	eksfern "github.com/Method-Security/methodaws/generated/go/eks"
+	ec2enumerate "github.com/Method-Security/methodaws/internal/ec2/enumerate"
 	"github.com/Method-Security/methodaws/internal/networkreferences"
 	"github.com/Method-Security/methodaws/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -237,9 +238,11 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 	nodePodMap := buildNodePodStructures(nodeList.Items, podList.Items, podMap)
 
 	// Convert nodes with full pod structures nested under them
+	instanceResolver := ec2enumerate.NewInstanceResolver(awsec2.NewFromConfig(cfg), region)
 	for _, node := range nodeList.Items {
 		fernNode := convertNodeToFern(&node, region)
 		if fernNode != nil {
+			errors = append(errors, addNodeInstance(ctx, instanceResolver, fernNode)...)
 			// Add full pod structures
 			if pods, exists := nodePodMap[node.Name]; exists && len(pods) > 0 {
 				fernNode.Resources.Pods = pods
@@ -548,6 +551,9 @@ func convertNodeToFern(node *v1.Node, region string) *eksfern.KubernetesNode {
 
 	// Create configuration
 	configuration := &eksfern.KubernetesNodeConfigurationInfo{}
+	if node.Spec.ProviderID != "" {
+		configuration.ProviderId = &node.Spec.ProviderID
+	}
 
 	if !node.CreationTimestamp.IsZero() {
 		configuration.CreatedAt = &node.CreationTimestamp.Time

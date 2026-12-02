@@ -65,6 +65,7 @@ types:
       region: string
   KubernetesNodeConfigurationInfo:
     properties:
+      providerId: optional<string>
       hostname: optional<string>
       createdAt: optional<datetime>
       labels: optional<map<string, string>>
@@ -74,6 +75,8 @@ types:
       conditions: optional<list<string>>
   KubernetesNodeResourceInfo:
     properties:
+      # Retrieved by the EC2 instance ID in the node provider ID; not inferred from node IPs.
+      ec2Instance: optional<ec2.Ec2Instance>
       pods: optional<list<KubernetesPod>>
       ipAddresses: optional<list<string>>
       fqdns: optional<list<string>>
