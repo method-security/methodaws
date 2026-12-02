@@ -1,3 +1,6 @@
+imports:
+  common: ../common/resources.yml
+
 types:
   # DNS Record Types Enum
   RecordType:
@@ -36,6 +39,7 @@ types:
     properties:
       # Raw DNS RDATA interpreted using the parent record type, not always an IP or hostname.
       value: string
+      networkContext: optional<common.IpAddressNetworkContext>
   AliasTarget:
     properties:
       dnsName: string
@@ -85,6 +89,8 @@ types:
   HostedZoneResourceInfo:
     properties:
       recordSets: list<ResourceRecordSet>
+      # Direct GetHostedZone associations; excludes Route53 Profiles. These are DNS visibility, not IP ownership.
+      associatedVpcs: optional<list<common.VpcReference>>
 # Main Hosted Zone Structs
   EnrichedHostedZone:
     properties:

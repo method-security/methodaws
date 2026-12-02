@@ -39,6 +39,14 @@ types:
       region: string
       ownerId: string
       name: optional<string>
+# Address-level evidence for processors choosing network scope
+  IpAddressNetworkContext:
+    properties:
+      ipAddress: string
+      # Confirmed by an interface match constrained to the source instance or local target VPC.
+      vpc: optional<VpcReference>
+      # Visible interface matches only; even a single candidate does not establish scope.
+      candidateVpcs: optional<list<VpcReference>>
 # EC2 Resources
   Ec2InstanceReference:
     properties:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Method-Security/methodaws/generated/go/common"
 	loadbalancerfern "github.com/Method-Security/methodaws/generated/go/loadbalancer"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -120,7 +121,7 @@ func TestTargetGroupsUseLoadBalancerFilter(t *testing.T) {
 	client := &stubELBV2ResourceClient{}
 	lbARN := "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/id"
 
-	_, errs := targetGroupForLoadBalancerV2(context.Background(), client, &lbARN, "us-east-1")
+	_, errs := targetGroupForLoadBalancerV2(context.Background(), client, &lbARN, "us-east-1", nil)
 
 	require.Empty(t, errs)
 	require.NotNil(t, client.targetGroupInput)
@@ -209,7 +210,7 @@ func TestTargetGroupIsRetainedWhenTargetHealthIsUnavailable(t *testing.T) {
 	}
 	lbARN := "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/id"
 
-	targetGroups, errs := targetGroupForLoadBalancerV2(context.Background(), client, &lbARN, "us-east-1")
+	targetGroups, errs := targetGroupForLoadBalancerV2(context.Background(), client, &lbARN, "us-east-1", nil)
 
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0], "target health denied")
@@ -261,4 +262,64 @@ func TestDefaultForwardTargetWithoutWeightedConfiguration(t *testing.T) {
 	require.Len(t, targets, 1)
 	assert.Equal(t, groupARN, targets[0].Arn)
 	assert.Nil(t, targets[0].Weight)
+}
+
+type targetNetworkStub struct {
+	local     bool
+	lookupErr error
+	vpcs      []string
+}
+
+func (s *targetNetworkStub) Resolve(_ context.Context, address, vpc, instance string) (*common.IpAddressNetworkContext, []error) {
+	s.vpcs = append(s.vpcs, vpc)
+	result := &common.IpAddressNetworkContext{IpAddress: address}
+	if s.lookupErr != nil {
+		return result, []error{s.lookupErr}
+	}
+	if s.local && vpc != "" {
+		result.Vpc = &common.VpcReference{Id: vpc}
+	}
+	if vpc == "" {
+		result.CandidateVpcs = []*common.VpcReference{{Id: "vpc-remote"}}
+	}
+	return result, nil
+}
+
+func TestIPTargetUsesItsOwnNetworkEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		local bool
+		err   error
+	}{
+		{"local", true, nil}, {"remote", false, nil}, {"denied", false, errors.New("AccessDenied")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &stubELBV2ResourceClient{
+				targetGroupOutput: &elasticloadbalancingv2.DescribeTargetGroupsOutput{TargetGroups: []elbv2types.TargetGroup{{
+					TargetGroupArn: aws.String("arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/example/id"),
+					VpcId:          aws.String("vpc-local"), TargetType: elbv2types.TargetTypeEnumIp,
+				}}},
+				targetHealth: &elasticloadbalancingv2.DescribeTargetHealthOutput{TargetHealthDescriptions: []elbv2types.TargetHealthDescription{{Target: &elbv2types.TargetDescription{Id: aws.String("10.0.0.7")}}}},
+			}
+			resolver := &targetNetworkStub{local: tc.local, lookupErr: tc.err}
+			groups, errs := targetGroupForLoadBalancerV2(context.Background(), client, aws.String("load-balancer"), "us-east-1", resolver)
+			require.Len(t, groups, 1)
+			require.Len(t, groups[0].Resources.Targets, 1)
+			target := groups[0].Resources.Targets[0]
+			require.Equal(t, "10.0.0.7", target.Id)
+			if tc.err != nil {
+				require.Len(t, errs, 1)
+				require.Nil(t, target.NetworkContext.Vpc)
+				require.Equal(t, []string{"vpc-local"}, resolver.vpcs)
+			} else if tc.local {
+				require.Empty(t, errs)
+				require.Equal(t, "vpc-local", target.NetworkContext.Vpc.Id)
+			} else {
+				require.Empty(t, errs)
+				require.Nil(t, target.NetworkContext.Vpc)
+				require.Equal(t, "vpc-remote", target.NetworkContext.CandidateVpcs[0].Id)
+				require.Equal(t, []string{"vpc-local", ""}, resolver.vpcs)
+			}
+		})
+	}
 }

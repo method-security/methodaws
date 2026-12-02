@@ -214,6 +214,13 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 		serviceList = &v1.ServiceList{}
 	}
 
+	// Resolve node/pod addresses against their source EC2 instance, not the cluster VPC.
+	addressResolver := networkreferences.NewAddressResolver(awsec2.NewFromConfig(cfg), region)
+	nodeInstances := make(map[string]string)
+	for _, node := range nodeList.Items {
+		nodeInstances[node.Name] = nodeInstanceID(node.Spec.ProviderID)
+	}
+
 	// Build service-pod relationships
 	servicePodMap, podServiceMap := buildServicePodRelationships(serviceList.Items, podList.Items, region)
 
@@ -222,6 +229,9 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 	for _, pod := range podList.Items {
 		fernPod := convertPodToFern(&pod, region)
 		if fernPod != nil {
+			contexts, errs := addressNetworkContexts(ctx, addressResolver, fernPod.Resources.IpAddresses, nodeInstances[pod.Spec.NodeName])
+			fernPod.Resources.IpAddressNetworkContexts = contexts
+			errors = append(errors, errs...)
 			// Each listed service contributes at most one reference to this pod.
 			if services, exists := podServiceMap[getPodKey(&pod)]; exists && len(services) > 0 {
 				fernPod.Resources.Services = services
@@ -240,6 +250,9 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 	for _, node := range nodeList.Items {
 		fernNode := convertNodeToFern(&node, region)
 		if fernNode != nil {
+			contexts, errs := addressNetworkContexts(ctx, addressResolver, fernNode.Resources.IpAddresses, nodeInstances[node.Name])
+			fernNode.Resources.IpAddressNetworkContexts = contexts
+			errors = append(errors, errs...)
 			// Add full pod structures
 			if pods, exists := nodePodMap[node.Name]; exists && len(pods) > 0 {
 				fernNode.Resources.Pods = pods
@@ -258,6 +271,7 @@ func enumerateKubernetesResources(ctx context.Context, cfg aws.Config, cluster *
 			len(service.Spec.ExternalIPs) > 0 {
 			fernService := convertServiceToFern(&service, region)
 			if fernService != nil {
+				errors = append(errors, serviceNetworkContexts(ctx, addressResolver, fernService.Resources)...)
 				// Add pod relationships to resources section (resources is guaranteed to exist from convertServiceToFern)
 				if podIds, exists := servicePodMap[getServiceKey(&service)]; exists && len(podIds) > 0 {
 					fernService.Resources.TargetPods = podIds
@@ -548,6 +562,9 @@ func convertNodeToFern(node *v1.Node, region string) *eksfern.KubernetesNode {
 
 	// Create configuration
 	configuration := &eksfern.KubernetesNodeConfigurationInfo{}
+	if node.Spec.ProviderID != "" {
+		configuration.ProviderId = &node.Spec.ProviderID
+	}
 
 	if !node.CreationTimestamp.IsZero() {
 		configuration.CreatedAt = &node.CreationTimestamp.Time
@@ -674,6 +691,16 @@ func convertServiceToFern(service *v1.Service, region string) *eksfern.Kubernete
 	// Cluster IP address
 	if service.Spec.ClusterIP != "" && service.Spec.ClusterIP != "None" {
 		resources.ClusterIpAddress = &service.Spec.ClusterIP
+	}
+
+	// Preserve both service address families; headless services have no ClusterIP.
+	for _, address := range service.Spec.ClusterIPs {
+		if address != "" && address != "None" {
+			resources.ClusterIpAddresses = append(resources.ClusterIpAddresses, address)
+		}
+	}
+	if len(resources.ClusterIpAddresses) == 0 && resources.ClusterIpAddress != nil {
+		resources.ClusterIpAddresses = []string{*resources.ClusterIpAddress}
 	}
 
 	// External IP addresses and endpoints

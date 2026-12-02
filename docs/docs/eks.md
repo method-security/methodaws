@@ -17,6 +17,25 @@ methodaws eks [command]
 
 The enumerate command will gather information about all of the EKS clusters that the provided credentials have access to.
 
+#### IP network context
+
+Node and pod resources retain `ipAddresses` and add `ipAddressNetworkContexts`.
+A context's `vpc` is confirmed only when the address matches an interface attached
+to the EC2 instance identified by the node's `providerId`. Addresses without that
+source identity, including hybrid nodes and external endpoints, can have
+`candidateVpcs` but are not automatically assigned the cluster VPC. Overlay
+addresses without an interface assignment remain unresolved.
+
+Services retain `clusterIpAddress` and add `clusterIpAddresses` for dual-stack
+service addresses. Processors should scope these addresses using the enclosing
+cluster ARN, not its VPC. Headless services have no ClusterIP. External address and
+endpoint contexts are separate from ClusterIPs and contain candidate evidence only.
+This does not expand the existing selection of externally accessible services.
+
+Enrichment requires `ec2:DescribeNetworkInterfaces`, `ec2:DescribeVpcs`, and
+`ec2:DescribeSubnets`. Lookup failures retain the original resources and appear in
+report errors. Public, loopback, and link-local addresses are not assigned VPC scope.
+
 #### Usage
 
 ```bash

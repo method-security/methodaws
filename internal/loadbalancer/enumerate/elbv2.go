@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Method-Security/methodaws/generated/go/common"
 	loadbalancerfern "github.com/Method-Security/methodaws/generated/go/loadbalancer"
 	"github.com/Method-Security/methodaws/internal/networkreferences"
 	methodawsutils "github.com/Method-Security/methodaws/utils"
@@ -65,6 +66,7 @@ func enumerateV2LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 
 	client := elasticloadbalancingv2.NewFromConfig(cfg)
 	networkResolver := networkreferences.New(ec2.NewFromConfig(cfg), region)
+	addressResolver := networkreferences.NewAddressResolver(ec2.NewFromConfig(cfg), region)
 	paginator := elasticloadbalancingv2.NewDescribeLoadBalancersPaginator(client, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
 
 	var loadBalancers []*loadbalancerfern.LoadBalancerInstance
@@ -140,7 +142,7 @@ func enumerateV2LoadBalancersForRegion(ctx context.Context, cfg aws.Config, regi
 				errorMessages = append(errorMessages, fmt.Sprintf("Load balancer %s in region %s: %s", *lb.LoadBalancerArn, region, err))
 			}
 
-			targetGroups, errors := targetGroupForLoadBalancerV2(ctx, client, lb.LoadBalancerArn, region)
+			targetGroups, errors := targetGroupForLoadBalancerV2(ctx, client, lb.LoadBalancerArn, region, addressResolver)
 			for _, err := range errors {
 				errorMessages = append(errorMessages, fmt.Sprintf("Load balancer %s in region %s: %s", *lb.LoadBalancerArn, region, err))
 			}
@@ -328,7 +330,11 @@ func mergeCertificates(certificateGroups ...[]*loadbalancerfern.Certificate) []*
 	return result
 }
 
-func targetGroupForLoadBalancerV2(ctx context.Context, client elbv2ResourceAPI, loadBalancerArn *string, region string) ([]*loadbalancerfern.TargetGroupInstance, []string) {
+type targetAddressResolver interface {
+	Resolve(context.Context, string, string, string) (*common.IpAddressNetworkContext, []error)
+}
+
+func targetGroupForLoadBalancerV2(ctx context.Context, client elbv2ResourceAPI, loadBalancerArn *string, region string, addressResolver targetAddressResolver) ([]*loadbalancerfern.TargetGroupInstance, []string) {
 	log := svc1log.FromContext(ctx)
 	targetGroups := []*loadbalancerfern.TargetGroupInstance{}
 	errorMessages := []string{}
@@ -388,6 +394,21 @@ func targetGroupForLoadBalancerV2(ctx context.Context, client elbv2ResourceAPI, 
 			targets, err := targetsForTargetGroupV2(ctx, client, awsTargetGroup)
 			if err != nil {
 				errorMessages = append(errorMessages, fmt.Sprintf("Target group %s: %s", *awsTargetGroup.TargetGroupArn, err))
+			}
+
+			for _, target := range targets {
+				if target.Type != loadbalancerfern.TargetTypeIp || addressResolver == nil {
+					continue
+				}
+				networkContext, errs := addressResolver.Resolve(ctx, target.Id, aws.ToString(awsTargetGroup.VpcId), "")
+				// Outside the target VPC, visible matches remain candidates, never inferred scope.
+				if networkContext.Vpc == nil && len(errs) == 0 {
+					networkContext, errs = addressResolver.Resolve(ctx, target.Id, "", "")
+				}
+				target.NetworkContext = networkContext
+				for _, err := range errs {
+					errorMessages = append(errorMessages, fmt.Sprintf("Target group %s target %s: %s", *awsTargetGroup.TargetGroupArn, target.Id, err))
+				}
 			}
 
 			// Create TargetGroupInstance

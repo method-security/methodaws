@@ -302,6 +302,11 @@ func EnumerateRoute53(ctx context.Context, awscfg aws.Config, config route53fern
 		errors = append(errors, zoneErrors...)
 	}
 
+	resolverForRegion := regionalZoneResolvers(awscfg)
+	for i := range hostedZones {
+		errors = append(errors, addZoneNetworkContext(ctx, route53Client, &hostedZones[i], resolverForRegion)...)
+	}
+
 	// Add hosted zones to report
 	result := route53fern.Route53Result{}
 	if len(hostedZones) > 0 {
