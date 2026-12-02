@@ -11,18 +11,6 @@ methodaws load-balancer [command]
 
 ### Enumerate
 
-#### IP network context
-
-IP targets include `networkContext.candidateVpcs`, populated from matching network
-interfaces visible to the caller in the scanned region. The CLI does not select a
-scope, prefer the load balancer's VPC, or promote a single match to ownership.
-No match or denied access leaves the target intact without a candidate.
-Processors need independent context to establish which candidate, if any, is the target's network.
-
-Enrichment requires `ec2:DescribeNetworkInterfaces`, `ec2:DescribeVpcs`, and
-`ec2:DescribeSubnets`. Lookups are cached per address and source context during the scan.
-Candidate lookup is limited to private and shared addresses; existing address values are preserved.
-
 #### Usage
 ```bash
 methodaws load-balancer enumerate --regions <regions> --versions <versions>
