@@ -83,7 +83,6 @@ types:
       backendProtocol: optional<Protocol>
   Target:
     properties:
-      networkContext: optional<common.IpAddressNetworkContext>
       # AWS target ID, interpreted using type and the enclosing load balancer/target-group scope.
       id: string
       # Canonical AWS resource ARN when the target type is an AWS resource with an ARN.

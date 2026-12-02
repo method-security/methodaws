@@ -39,12 +39,6 @@ types:
       region: string
       ownerId: string
       name: optional<string>
-# Address-level evidence for processors choosing network scope
-  IpAddressNetworkContext:
-    properties:
-      ipAddress: string
-      # Visible interface matches only; even a single candidate does not establish scope.
-      candidateVpcs: optional<list<VpcReference>>
 # EC2 Resources
   Ec2InstanceReference:
     properties:

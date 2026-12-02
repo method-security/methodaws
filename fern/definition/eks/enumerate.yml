@@ -56,7 +56,6 @@ types:
     properties:
       services: optional<list<KubernetesServiceIdentificationInfo>>
       ipAddresses: optional<list<string>>
-      ipAddressNetworkContexts: optional<list<common.IpAddressNetworkContext>>
       fqdns: optional<list<string>>
 # Kubernetes Node Structures  
   KubernetesNodeIdentificationInfo:
@@ -66,7 +65,6 @@ types:
       region: string
   KubernetesNodeConfigurationInfo:
     properties:
-      providerId: optional<string>
       hostname: optional<string>
       createdAt: optional<datetime>
       labels: optional<map<string, string>>
@@ -78,7 +76,6 @@ types:
     properties:
       pods: optional<list<KubernetesPod>>
       ipAddresses: optional<list<string>>
-      ipAddressNetworkContexts: optional<list<common.IpAddressNetworkContext>>
       fqdns: optional<list<string>>
 # Kubernetes Service Structures (for external access)
   ServicePort:
@@ -91,7 +88,6 @@ types:
       ipAddress: optional<string>
       hostname: optional<string>
       resolvedIpAddresses: optional<list<string>>
-      ipAddressNetworkContexts: optional<list<common.IpAddressNetworkContext>>
       ports: optional<list<ServicePort>>
   KubernetesServiceIdentificationInfo:
     properties:
@@ -110,11 +106,8 @@ types:
     properties:
       # Pods selected in this service's namespace, not a statement of endpoint readiness.
       targetPods: optional<list<KubernetesPodIdentificationInfo>>
-      # Service addresses belong to the cluster identified by the enclosing cluster ARN, not its VPC.
       clusterIpAddress: optional<string>
-      clusterIpAddresses: optional<list<string>>
       externalIpAddresses: optional<list<string>>
-      externalIpAddressNetworkContexts: optional<list<common.IpAddressNetworkContext>>
       externalEndpoints: optional<list<ServiceEndpoint>>
       loadBalancerEndpoints: optional<list<ServiceEndpoint>>
 # EKS High level structs
